@@ -529,10 +529,11 @@ export default function Dashboard() {
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
               {(stats.recentActivities || []).map((act) => {
-                const isEntrada = act.type === 'ENTRADA';
+                const isEntrada = act.type === 'ENTRADA' || act.type === 'RETORNO_REPARADO';
+                const isMaintenanceClose = act.type === 'MANUTENCAO_ENCERRADA';
                 return (
                   <div 
-                    key={act.id}
+                    key={`${act.type}-${act.id}`}
                     style={{
                       display: 'flex',
                       alignItems: 'center',
@@ -551,7 +552,7 @@ export default function Dashboard() {
                         width: '6px',
                         height: '6px',
                         borderRadius: '50%',
-                        backgroundColor: isEntrada ? 'var(--accent-emerald)' : 'var(--accent-rose)'
+                        backgroundColor: isMaintenanceClose ? 'var(--accent-amber)' : isEntrada ? 'var(--accent-emerald)' : 'var(--accent-rose)'
                       }} />
                       <div>
                         <div style={{ fontSize: '12.5px', fontWeight: '600', color: '#fff' }}>
@@ -564,11 +565,11 @@ export default function Dashboard() {
                     </div>
 
                     <span style={{
-                      color: isEntrada ? 'var(--accent-emerald)' : 'var(--accent-rose)',
+                      color: isMaintenanceClose ? 'var(--accent-amber)' : isEntrada ? 'var(--accent-emerald)' : 'var(--accent-rose)',
                       fontWeight: '700',
                       fontSize: '13px'
                     }}>
-                      {isEntrada ? `+${act.quantity}` : `-${act.quantity}`} un
+                      {isMaintenanceClose ? `${act.quantity} encerrado(s)` : `${isEntrada ? '+' : '-'}${act.quantity} un`}
                     </span>
                   </div>
                 );

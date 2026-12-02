@@ -10,4 +10,5 @@ public interface StockMovementRepository extends JpaRepository<StockMovement, Lo
     List<StockMovement> findByTenantOrderByCreatedAtDesc(Tenant tenant);
     List<StockMovement> findByProductIdAndTenantOrderByCreatedAtDesc(Long productId, Tenant tenant);
     boolean existsByUser(UserModel user);
+    boolean existsByProductId(Long productId);
 }

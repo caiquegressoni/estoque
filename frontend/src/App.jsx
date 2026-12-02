@@ -3,6 +3,7 @@ import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
 import Products from './pages/Products';
 import Movements from './pages/Movements';
+import Invoices from './pages/Invoices';
 import Team from './pages/Team';
 import ProtectedRoute from './components/ProtectedRoute';
 import Layout from './components/Layout';
@@ -45,6 +46,17 @@ function App() {
               </Layout>
             </ProtectedRoute>
           } 
+        />
+
+        <Route
+          path="/notas"
+          element={
+            <ProtectedRoute>
+              <Layout>
+                <Invoices />
+              </Layout>
+            </ProtectedRoute>
+          }
         />
 
         {/* Gestão de Equipe: Rota EXCLUSIVA para Administradores */}

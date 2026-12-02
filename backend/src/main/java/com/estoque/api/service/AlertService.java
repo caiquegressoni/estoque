@@ -18,6 +18,9 @@ public class AlertService {
     @Autowired
     private ProductRepository productRepository;
 
+    @Autowired
+    private InvoiceInventoryService invoiceInventoryService;
+
     private UserModel getAuthenticatedUser() {
         return (UserModel) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
     }
@@ -27,13 +30,15 @@ public class AlertService {
         Tenant tenant = user.getTenant();
 
         List<Product> products = productRepository.findByTenant(tenant);
+        var availableByProduct = invoiceInventoryService.getProductBalances().stream()
+                .collect(java.util.stream.Collectors.toMap(balance -> balance.productId(), balance -> balance.available()));
         List<AlertsSummaryDTO.AlertItemDTO> items = new ArrayList<>();
 
         long criticalCount = 0;
         long warningCount = 0;
 
         for (Product p : products) {
-            int qty = (p.getQuantity() != null) ? p.getQuantity() : 0;
+            int qty = availableByProduct.getOrDefault(p.getId(), 0);
             int minQty = (p.getMinQuantity() != null) ? p.getMinQuantity() : 5;
 
             if (qty == 0) {

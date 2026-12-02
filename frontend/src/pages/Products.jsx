@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { request } from '../services/api';
+import { Link } from 'react-router-dom';
 import NumberStepper from '../components/NumberStepper';
 
 function Products() {
   const [products, setProducts] = useState([]);
+  const [inventoryBalances, setInventoryBalances] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL'); // 'ALL', 'LOW', 'OK'
   const [selectedCategory, setSelectedCategory] = useState('ALL');
@@ -12,22 +14,12 @@ function Products() {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [price, setPrice] = useState('');
-  const [quantity, setQuantity] = useState('0');
   const [minQuantity, setMinQuantity] = useState('5');
-  const [invoices, setInvoices] = useState('');
   const [observations, setObservations] = useState('');
   const [category, setCategory] = useState('');
   const [location, setLocation] = useState('');
   const [editingId, setEditingId] = useState(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
-
-  // Estados do Modal de Movimentação de Estoque
-  const [movementModalOpen, setMovementModalOpen] = useState(false);
-  const [selectedProductForMovement, setSelectedProductForMovement] = useState(null);
-  const [movementType, setMovementType] = useState('ENTRADA');
-  const [movementQty, setMovementQty] = useState('1');
-  const [movementInvoice, setMovementInvoice] = useState('');
-  const [movementReason, setMovementReason] = useState('');
 
   // Estados do Modal de Devolução / RMA por E-mail
   const [returnModalOpen, setReturnModalOpen] = useState(false);
@@ -43,27 +35,40 @@ function Products() {
 
   const fetchProducts = async () => {
     try {
-      const response = await request('/products');
-      if (response.ok) {
-        const data = await response.json();
-        setProducts(data);
-      }
+      const [productResponse, balanceResponse] = await Promise.all([
+        request('/products'), request('/inventory/balances'),
+      ]);
+      if (!productResponse.ok || !balanceResponse.ok) return;
+      const [productData, balanceData] = await Promise.all([productResponse.json(), balanceResponse.json()]);
+      setProducts(productData);
+      setInventoryBalances(balanceData);
     } catch (error) {
       console.error('Erro ao buscar produtos:', error);
     }
   };
 
-  useEffect(() => {
-    let isActive = true;
-    request('/products')
-      .then(async response => (response.ok ? response.json() : null))
-      .then(data => {
-        if (isActive && data) setProducts(data);
-      })
-      .catch(error => console.error('Erro ao buscar produtos:', error));
+  const handleCancelEdit = useCallback(() => {
+    setEditingId(null);
+    setName('');
+    setDescription('');
+    setPrice('');
+    setMinQuantity('5');
+    setObservations('');
+    setCategory('');
+    setLocation('');
+  }, []);
 
+  const handleCloseDrawer = useCallback(() => {
+    setIsDrawerOpen(false);
+    handleCancelEdit();
+  }, [handleCancelEdit]);
+
+  useEffect(() => {
+    const initialLoad = window.setTimeout(() => { void fetchProducts(); }, 0);
+    window.addEventListener('stock-updated', fetchProducts);
     return () => {
-      isActive = false;
+      window.clearTimeout(initialLoad);
+      window.removeEventListener('stock-updated', fetchProducts);
     };
   }, []);
 
@@ -76,7 +81,7 @@ function Products() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isDrawerOpen]);
+  }, [isDrawerOpen, handleCloseDrawer]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -91,9 +96,7 @@ function Products() {
           name,
           description,
           price: parseFloat(price),
-          quantity: parseInt(quantity || '0', 10),
           minQuantity: minQuantity ? parseInt(minQuantity, 10) : 5,
-          invoices,
           observations,
           category,
           location,
@@ -132,9 +135,7 @@ function Products() {
     setName(product.name);
     setDescription(product.description || '');
     setPrice(product.price);
-    setQuantity(product.quantity);
     setMinQuantity(product.minQuantity ?? 5);
-    setInvoices(product.invoices || '');
     setObservations(product.observations || '');
     setCategory(product.category || '');
     setLocation(product.location || '');
@@ -146,78 +147,11 @@ function Products() {
     setIsDrawerOpen(true);
   };
 
-  const handleCloseDrawer = () => {
-    setIsDrawerOpen(false);
-    handleCancelEdit();
-  };
-
-  const handleCancelEdit = () => {
-    setEditingId(null);
-    setName('');
-    setDescription('');
-    setPrice('');
-    setQuantity('0');
-    setMinQuantity('5');
-    setInvoices('');
-    setObservations('');
-    setCategory('');
-    setLocation('');
-  };
-
-  // Abrir Modal de Movimentação
-  const openMovementModal = (product) => {
-    setSelectedProductForMovement(product);
-    setMovementType('ENTRADA');
-    setMovementQty('1');
-    setMovementInvoice(product.invoices ? product.invoices.split(',')[0].trim() : '');
-    setMovementReason('');
-    setMovementModalOpen(true);
-  };
-
-  const closeMovementModal = () => {
-    setMovementModalOpen(false);
-    setSelectedProductForMovement(null);
-  };
-
-  // Enviar Movimentação
-  const handleConfirmMovement = async (e) => {
-    e.preventDefault();
-    const qty = parseInt(movementQty, 10);
-    if (!qty || qty <= 0) {
-      alert('Informe uma quantidade válida!');
-      return;
-    }
-
-    try {
-      const response = await request('/stock-movements', {
-        method: 'POST',
-        body: JSON.stringify({
-          productId: selectedProductForMovement.id,
-          type: movementType,
-          quantity: qty,
-          invoiceNumber: movementInvoice,
-          reason: movementReason,
-        }),
-      });
-
-      if (response.ok) {
-        closeMovementModal();
-        fetchProducts();
-        window.dispatchEvent(new Event('stock-updated'));
-      } else {
-        const errorData = await response.json().catch(() => ({}));
-        alert(errorData.message || 'Erro ao registrar movimentação.');
-      }
-    } catch (error) {
-      console.error('Erro ao movimentar:', error);
-    }
-  };
-
   // Abrir Modal de Devolução (RMA)
   const openReturnModal = (product) => {
     setSelectedProductForReturn(product);
     setReturnQty(1);
-    setReturnInvoice(product.invoices ? product.invoices.split(',')[0].trim() : '');
+    setReturnInvoice('');
     setReturnDefect(product.observations || 'Apresenta vício / defeito de funcionamento');
     setCopiedSuccess(false);
     setReturnModalOpen(true);
@@ -259,11 +193,12 @@ Almoxarifado & Controle de Estoque`;
       return;
     }
 
-    const headers = 'ID;Produto;Categoria;Localizacao;Descricao;Preco_Unitario;Quantidade_Estoque;Estoque_Minimo;Status_Estoque;NFs_Origem;Observacoes\n';
+    const headers = 'ID;Produto;Categoria;Localizacao;Descricao;Preco_Unitario;Disponivel;Em_Manutencao;Aguardando_Liberacao;Estoque_Minimo;Status_Estoque;Observacoes\n';
     const rows = products.map((p) => {
       const min = p.minQuantity ?? 5;
       const status = p.quantity <= min ? 'REPOSICAO_NECESSARIA' : 'REGULAR';
-      return `${p.id};"${p.name.replace(/"/g, '""')}";"${(p.category || '').replace(/"/g, '""')}";"${(p.location || '').replace(/"/g, '""')}";"${(p.description || '').replace(/"/g, '""')}";${p.price};${p.quantity};${min};${status};"${(p.invoices || '').replace(/"/g, '""')}";"${(p.observations || '').replace(/"/g, '""')}"`;
+      const balance = inventoryBalances.find(item => item.productId === p.id) || {};
+      return `${p.id};"${p.name.replace(/"/g, '""')}";"${(p.category || '').replace(/"/g, '""')}";"${(p.location || '').replace(/"/g, '""')}";"${(p.description || '').replace(/"/g, '""')}";${p.price};${p.quantity};${balance.inMaintenance || 0};${balance.awaitingRelease || 0};${min};${status};"${(p.observations || '').replace(/"/g, '""')}"`;
     }).join('\n');
 
     const blob = new Blob(['\uFEFF' + headers + rows], { type: 'text/csv;charset=utf-8;' });
@@ -278,10 +213,13 @@ Almoxarifado & Controle de Estoque`;
 
   // --- CÁLCULO DE MÉTRICAS (KPIs) COM ESTOQUE MÍNIMO INTELIGENTE ---
   const totalProducts = products.length;
-  const totalQuantity = products.reduce((acc, p) => acc + (p.quantity || 0), 0);
+  const totalQuantity = inventoryBalances.reduce((acc, item) => acc + item.totalControlled, 0);
   const lowStockProducts = products.filter(p => (p.quantity || 0) <= (p.minQuantity ?? 5));
   const lowStockCount = lowStockProducts.length;
-  const totalStockValue = products.reduce((acc, p) => acc + ((p.price || 0) * (p.quantity || 0)), 0);
+  const totalStockValue = products.reduce((acc, p) => {
+    const balance = inventoryBalances.find(item => item.productId === p.id);
+    return acc + ((p.price || 0) * (balance?.totalControlled || 0));
+  }, 0);
 
   // Lista de Categorias Únicas
   const uniqueCategories = ['ALL', ...new Set(products.map(p => p.category).filter(Boolean))];
@@ -292,7 +230,6 @@ Almoxarifado & Controle de Estoque`;
     const matchesSearch = 
       p.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
       (p.description && p.description.toLowerCase().includes(searchTerm.toLowerCase())) ||
-      (p.invoices && p.invoices.toLowerCase().includes(searchTerm.toLowerCase())) ||
       (p.observations && p.observations.toLowerCase().includes(searchTerm.toLowerCase())) ||
       (p.category && p.category.toLowerCase().includes(searchTerm.toLowerCase())) ||
       (p.location && p.location.toLowerCase().includes(searchTerm.toLowerCase()));
@@ -340,6 +277,7 @@ Almoxarifado & Controle de Estoque`;
           </p>
         </div>
         <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+          <Link to="/notas" className="btn-ghost" style={{ textDecoration: 'none' }}>Notas e manutenção</Link>
           <button 
             onClick={() => setQuotationModalOpen(true)}
             className="btn-ghost"
@@ -595,7 +533,7 @@ Almoxarifado & Controle de Estoque`;
             <tr style={{ backgroundColor: 'rgba(255, 255, 255, 0.02)', borderBottom: '1px solid var(--border-hairline)' }}>
               <th style={{ padding: '12px 18px', fontSize: '10.5px', textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--text-muted)', fontWeight: '600' }}>Item / Categoria</th>
               <th style={{ padding: '12px 18px', fontSize: '10.5px', textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--text-muted)', fontWeight: '600' }}>Localização</th>
-              <th style={{ padding: '12px 18px', fontSize: '10.5px', textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--text-muted)', fontWeight: '600' }}>NF-e Origem</th>
+              <th style={{ padding: '12px 18px', fontSize: '10.5px', textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--text-muted)', fontWeight: '600' }}>Em manutenção</th>
               <th style={{ padding: '12px 18px', fontSize: '10.5px', textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--text-muted)', fontWeight: '600' }}>Preço Unit.</th>
               <th style={{ padding: '12px 18px', fontSize: '10.5px', textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--text-muted)', fontWeight: '600' }}>Saldo / Mínimo</th>
               <th style={{ padding: '12px 18px', fontSize: '10.5px', textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--text-muted)', fontWeight: '600', textAlign: 'right' }}>Ações</th>
@@ -656,26 +594,8 @@ Almoxarifado & Controle de Estoque`;
                         <span style={{ color: 'var(--text-muted)', fontSize: '12px' }}>-</span>
                       )}
                     </td>
-                    <td style={{ padding: '12px 18px' }}>
-                      {p.invoices ? (
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
-                          {p.invoices.split(',').map((nf, idx) => (
-                            <span key={idx} style={{ 
-                              backgroundColor: 'rgba(2, 132, 199, 0.12)', 
-                              color: '#38bdf8', 
-                              border: '1px solid rgba(2, 132, 199, 0.25)',
-                              padding: '1px 6px', 
-                              borderRadius: '4px', 
-                              fontSize: '10.5px', 
-                              fontWeight: '500' 
-                            }}>
-                              NF {nf.trim()}
-                            </span>
-                          ))}
-                        </div>
-                      ) : (
-                        <span style={{ color: 'var(--text-muted)', fontSize: '12px' }}>-</span>
-                      )}
+                    <td style={{ padding: '12px 18px', color: 'var(--accent-amber)', fontSize: '12px' }}>
+                      {inventoryBalances.find(item => item.productId === p.id)?.inMaintenance ?? 0} un
                     </td>
                     <td className="tabular-nums" style={{ padding: '12px 18px', color: 'var(--text-primary)', fontSize: '12.5px', fontWeight: '500' }}>
                       R$ {Number(p.price).toFixed(2)}
@@ -706,7 +626,7 @@ Almoxarifado & Controle de Estoque`;
                       <div style={{ display: 'inline-flex', gap: '5px' }}>
                         {/* MOVIMENTAR */}
                         <button 
-                          onClick={() => openMovementModal(p)} 
+                          onClick={() => window.location.assign('/notas')} 
                           style={{ 
                             backgroundColor: 'rgba(16, 185, 129, 0.08)', 
                             color: '#34d399', 
@@ -720,9 +640,9 @@ Almoxarifado & Controle de Estoque`;
                           }}
                           onMouseEnter={e => e.currentTarget.style.backgroundColor = 'rgba(16, 185, 129, 0.16)'}
                           onMouseLeave={e => e.currentTarget.style.backgroundColor = 'rgba(16, 185, 129, 0.08)'}
-                          title="Registrar Entrada ou Saída"
+                          title="Registrar entrada ou saída por nota fiscal"
                         >
-                          Movimentar
+                          Notas
                         </button>
 
                         {/* DEVOLUÇÃO */}
@@ -802,152 +722,6 @@ Almoxarifado & Controle de Estoque`;
           </tbody>
         </table>
       </section>
-
-      {/* MODAL DE MOVIMENTAÇÃO DE ESTOQUE COM STEPPER */}
-      {movementModalOpen && selectedProductForMovement && (
-        <div style={{ 
-          position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, 
-          backgroundColor: 'rgba(0, 0, 0, 0.75)', 
-          backdropFilter: 'blur(16px)',
-          WebkitBackdropFilter: 'blur(16px)',
-          display: 'flex', alignItems: 'center', justifyContent: 'center', 
-          zIndex: 999 
-        }}>
-          <div style={{ 
-            backgroundColor: 'var(--bg-surface)', 
-            width: '100%', 
-            maxWidth: '480px', 
-            padding: '28px', 
-            borderRadius: '16px', 
-            border: '1px solid var(--border-subtle)',
-            boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.6)' 
-          }}>
-            
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-              <h3 style={{ fontSize: '18px', fontWeight: '700', color: '#fff' }}>Movimentar Estoque</h3>
-              <button onClick={closeMovementModal} style={{ background: 'none', border: 'none', color: 'var(--text-muted)', fontSize: '18px', cursor: 'pointer' }}>✕</button>
-            </div>
-            <p style={{ color: 'var(--text-secondary)', fontSize: '13px', marginBottom: '20px' }}>
-              Item: <strong style={{ color: '#fff' }}>{selectedProductForMovement.name}</strong> (Saldo Atual: <strong>{selectedProductForMovement.quantity} un</strong>)
-            </p>
-
-            <form onSubmit={handleConfirmMovement} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              
-              <div style={{ display: 'flex', gap: '8px', backgroundColor: 'var(--bg-surface-subtle)', padding: '3px', borderRadius: '8px', border: '1px solid var(--border-subtle)' }}>
-                <button
-                  type="button"
-                  onClick={() => setMovementType('ENTRADA')}
-                  style={{
-                    flex: 1, padding: '8px', borderRadius: '6px', border: 'none', cursor: 'pointer', fontWeight: '600', fontSize: '12.5px',
-                    backgroundColor: movementType === 'ENTRADA' ? 'rgba(16, 185, 129, 0.18)' : 'transparent',
-                    color: movementType === 'ENTRADA' ? '#10b981' : 'var(--text-secondary)'
-                  }}
-                >
-                  + Entrada
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMovementType('SAIDA')}
-                  style={{
-                    flex: 1, padding: '8px', borderRadius: '6px', border: 'none', cursor: 'pointer', fontWeight: '600', fontSize: '12.5px',
-                    backgroundColor: movementType === 'SAIDA' ? 'rgba(244, 63, 94, 0.18)' : 'transparent',
-                    color: movementType === 'SAIDA' ? '#f43f5e' : 'var(--text-secondary)'
-                  }}
-                >
-                  - Saída (Baixa)
-                </button>
-              </div>
-
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                  <label style={{ fontSize: '12.5px', color: 'var(--text-secondary)', fontWeight: '500' }}>Quantidade a Movimentar *</label>
-                  {/* Atalhos de incremento rápido */}
-                  <div style={{ display: 'flex', gap: '4px' }}>
-                    {[1, 5, 10, 50].map(n => (
-                      <button
-                        key={n}
-                        type="button"
-                        onClick={() => setMovementQty(prev => (Number(prev) || 0) + n)}
-                        style={{
-                          padding: '2px 7px',
-                          fontSize: '11px',
-                          fontWeight: '600',
-                          backgroundColor: 'rgba(255, 255, 255, 0.05)',
-                          color: 'var(--text-secondary)',
-                          border: '1px solid var(--border-subtle)',
-                          borderRadius: '4px',
-                          cursor: 'pointer'
-                        }}
-                      >
-                        +{n}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                
-                <NumberStepper 
-                  value={movementQty} 
-                  onChange={setMovementQty} 
-                  min={1} 
-                  placeholder="1" 
-                  unit="un" 
-                />
-              </div>
-
-              <div>
-                <label style={{ fontSize: '12.5px', color: 'var(--text-secondary)', display: 'block', marginBottom: '6px', fontWeight: '500' }}>NF-e de Referência (Opcional)</label>
-                <input 
-                  type="text" 
-                  placeholder="Ex: 555" 
-                  value={movementInvoice} 
-                  onChange={e => setMovementInvoice(e.target.value)} 
-                  style={{ width: '100%', padding: '10px 14px', borderRadius: '8px', border: '1px solid var(--border-subtle)', backgroundColor: 'var(--bg-surface-subtle)', color: '#fff', boxSizing: 'border-box' }}
-                />
-              </div>
-
-              <div>
-                <label style={{ fontSize: '12.5px', color: 'var(--text-secondary)', display: 'block', marginBottom: '6px', fontWeight: '500' }}>Motivo / Justificativa *</label>
-                <input 
-                  type="text" 
-                  placeholder={movementType === 'ENTRADA' ? 'Ex: Reposição de fornecedor, devolução' : 'Ex: Manutenção preventiva, consumo interno'} 
-                  value={movementReason} 
-                  onChange={e => setMovementReason(e.target.value)} 
-                  required 
-                  style={{ width: '100%', padding: '10px 14px', borderRadius: '8px', border: '1px solid var(--border-subtle)', backgroundColor: 'var(--bg-surface-subtle)', color: '#fff', boxSizing: 'border-box' }}
-                />
-              </div>
-
-              <div style={{ display: 'flex', gap: '10px', marginTop: '10px' }}>
-                <button 
-                  type="button" 
-                  onClick={closeMovementModal}
-                  style={{ flex: 1, padding: '11px', backgroundColor: 'transparent', color: 'var(--text-secondary)', border: '1px solid var(--border-subtle)', borderRadius: '8px', cursor: 'pointer', fontWeight: '500', fontSize: '13px' }}
-                >
-                  Cancelar
-                </button>
-                <button 
-                  type="submit" 
-                  style={{ 
-                    flex: 1, 
-                    padding: '11px', 
-                    backgroundColor: movementType === 'ENTRADA' ? 'var(--accent-emerald)' : 'var(--accent-rose)', 
-                    color: '#fff', 
-                    border: 'none', 
-                    borderRadius: '8px', 
-                    cursor: 'pointer', 
-                    fontWeight: '600',
-                    fontSize: '13px' 
-                  }}
-                >
-                  Confirmar {movementType === 'ENTRADA' ? 'Entrada' : 'Saída'}
-                </button>
-              </div>
-
-            </form>
-
-          </div>
-        </div>
-      )}
 
       {/* MODAL DE DEVOLUÇÃO / RMA (GLASSMORPHISM) */}
       {returnModalOpen && selectedProductForReturn && (
@@ -1268,7 +1042,7 @@ Almoxarifado & Controle de Estoque`;
                   />
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                <div>
                   <div>
                     <label style={{ fontSize: '11px', color: 'var(--text-muted)', display: 'block', marginBottom: '5px', fontWeight: '500', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
                       Categoria
@@ -1308,32 +1082,9 @@ Almoxarifado & Controle de Estoque`;
                       style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: '1px solid var(--border-hairline)', backgroundColor: 'rgba(255, 255, 255, 0.02)', color: '#fff', fontSize: '13px' }}
                     />
                   </div>
-                  <div>
-                    <label style={{ fontSize: '11px', color: 'var(--text-muted)', display: 'block', marginBottom: '5px', fontWeight: '500', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
-                      NF-e Origem
-                    </label>
-                    <input 
-                      placeholder="Ex: 555, 111" 
-                      value={invoices} 
-                      onChange={e => setInvoices(e.target.value)} 
-                      style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: '1px solid var(--border-hairline)', backgroundColor: 'rgba(255, 255, 255, 0.02)', color: '#fff', fontSize: '13px' }}
-                    />
-                  </div>
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-                  <div>
-                    <label style={{ fontSize: '11px', color: 'var(--text-muted)', display: 'block', marginBottom: '5px', fontWeight: '500', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
-                      Saldo Atual *
-                    </label>
-                    <NumberStepper 
-                      value={quantity} 
-                      onChange={setQuantity} 
-                      min={0} 
-                      placeholder="0" 
-                      unit="un" 
-                    />
-                  </div>
+                <div>
                   <div>
                     <label style={{ fontSize: '11px', color: 'var(--text-muted)', display: 'block', marginBottom: '5px', fontWeight: '500', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
                       Estoque Mínimo *

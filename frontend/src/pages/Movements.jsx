@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { request } from '../services/api';
 
 export default function Movements() {
@@ -61,12 +62,13 @@ export default function Movements() {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px', flexWrap: 'wrap', gap: '14px' }}>
         <div>
           <h1 style={{ fontSize: '24px', fontWeight: '700', letterSpacing: '-0.025em', color: '#fff' }}>
-            Histórico de Auditoria
+            Histórico legado de movimentações
           </h1>
           <p style={{ color: 'var(--text-secondary)', fontSize: '13px', marginTop: '3px' }}>
-            Trilha imutável de entradas, saídas, notas fiscais e responsáveis.
+            Registros feitos pelo fluxo antigo. Novas entradas e saídas são feitas no controle de notas.
           </p>
         </div>
+        <Link to="/notas" className="btn-primary" style={{ textDecoration: 'none' }}>Abrir controle de notas</Link>
         <button
           onClick={handleExportCSV}
           className="btn-ghost"

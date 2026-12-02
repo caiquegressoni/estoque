@@ -1,5 +1,5 @@
 import { Navigate } from 'react-router-dom';
-import { useAuthSession } from '../auth/AuthSessionProvider';
+import { useAuthSession } from '../auth/useAuthSession';
 
 export default function ProtectedRoute({ children, roleRequired }) {
   const { isAuthenticated, loading, currentUser, profileError, refreshProfile, logout } = useAuthSession();

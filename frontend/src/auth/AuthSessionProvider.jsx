@@ -1,8 +1,7 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useAuth0 } from '@auth0/auth0-react'
 import { request, setAccessTokenProvider } from '../services/api'
-
-const AuthSessionContext = createContext(null)
+import { AuthSessionContext } from './AuthSessionContext'
 const audience = import.meta.env.VITE_AUTH0_AUDIENCE
 
 export function AuthSessionProvider({ children }) {
@@ -14,32 +13,23 @@ export function AuthSessionProvider({ children }) {
     logout: auth0Logout,
     user: auth0User,
   } = useAuth0()
-  const [currentUser, setCurrentUser] = useState(null)
-  const [profileLoading, setProfileLoading] = useState(false)
-  const [profileError, setProfileError] = useState(null)
+  const [profileState, setProfileState] = useState({ subject: null, user: null, error: null })
 
   const refreshProfile = useCallback(async () => {
-    if (!isAuthenticated) {
-      setCurrentUser(null)
-      setProfileError(null)
-      return
-    }
+    const subject = auth0User?.sub
+    if (!isAuthenticated || !subject) return
 
-    setProfileLoading(true)
     try {
       const response = await request('/users/me')
       if (!response.ok) {
         throw new Error('A conta Auth0 ainda não está associada a um usuário do Estoque.')
       }
-      setCurrentUser(await response.json())
-      setProfileError(null)
+      const user = await response.json()
+      setProfileState({ subject, user, error: null })
     } catch (error) {
-      setCurrentUser(null)
-      setProfileError(error.message || 'Não foi possível carregar o perfil do usuário.')
-    } finally {
-      setProfileLoading(false)
+      setProfileState({ subject, user: null, error: error.message || 'Não foi possível carregar o perfil do usuário.' })
     }
-  }, [isAuthenticated])
+  }, [auth0User?.sub, isAuthenticated])
 
   useEffect(() => {
     setAccessTokenProvider(isAuthenticated
@@ -50,29 +40,31 @@ export function AuthSessionProvider({ children }) {
   }, [getAccessTokenSilently, isAuthenticated])
 
   useEffect(() => {
-    if (!authLoading) refreshProfile()
-  }, [authLoading, refreshProfile, auth0User?.sub])
+    if (authLoading || !isAuthenticated) return
+    const refreshTimer = window.setTimeout(() => { void refreshProfile() }, 0)
+    return () => window.clearTimeout(refreshTimer)
+  }, [authLoading, isAuthenticated, refreshProfile])
 
   const login = useCallback(() => loginWithRedirect(), [loginWithRedirect])
   const logout = useCallback(() => auth0Logout({
     logoutParams: { returnTo: window.location.origin },
   }), [auth0Logout])
 
+  const hasCurrentProfile = isAuthenticated
+    && Boolean(auth0User?.sub)
+    && profileState.subject === auth0User.sub
+  const currentUser = hasCurrentProfile ? profileState.user : null
+  const profileError = hasCurrentProfile ? profileState.error : null
+
   const value = useMemo(() => ({
     isAuthenticated,
-    loading: authLoading || profileLoading,
+    loading: authLoading || (isAuthenticated && !hasCurrentProfile),
     currentUser,
     profileError,
     refreshProfile,
     login,
     logout,
-  }), [isAuthenticated, authLoading, profileLoading, currentUser, profileError, refreshProfile, login, logout])
+  }), [isAuthenticated, authLoading, hasCurrentProfile, currentUser, profileError, refreshProfile, login, logout])
 
   return <AuthSessionContext.Provider value={value}>{children}</AuthSessionContext.Provider>
-}
-
-export function useAuthSession() {
-  const context = useContext(AuthSessionContext)
-  if (!context) throw new Error('useAuthSession precisa ser usado dentro de AuthSessionProvider.')
-  return context
 }

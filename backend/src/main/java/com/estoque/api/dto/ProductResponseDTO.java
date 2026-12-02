@@ -16,15 +16,15 @@ public record ProductResponseDTO(
     String category,
     String location
 ) {
-    public ProductResponseDTO(Product product) {
+    public ProductResponseDTO(Product product, Integer currentStock) {
         this(
             product.getId(), 
             product.getName(),
             product.getDescription(), 
             product.getPrice(), 
-            product.getQuantity(),
+            currentStock,
             product.getMinQuantity() != null ? product.getMinQuantity() : 5,
-            product.getQuantity() != null && product.getMinQuantity() != null && product.getQuantity() <= product.getMinQuantity(),
+            currentStock <= (product.getMinQuantity() != null ? product.getMinQuantity() : 5),
             product.getInvoices(),
             product.getObservations(),
             product.getCategory(),

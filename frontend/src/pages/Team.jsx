@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { request } from '../services/api';
-import { useAuthSession } from '../auth/AuthSessionProvider';
+import { useAuthSession } from '../auth/useAuthSession';
 
 export default function Team() {
   const navigate = useNavigate();

@@ -1,10 +1,11 @@
 import { useState, useEffect, useRef } from 'react';
-import { Link, useLocation } from 'react-router-dom';
-import { useAuthSession } from '../auth/AuthSessionProvider';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { useAuthSession } from '../auth/useAuthSession';
 import { request } from '../services/api';
 
 export default function Layout({ children }) {
   const location = useLocation();
+  const navigate = useNavigate();
   const { currentUser, logout } = useAuthSession();
   const userIsAdmin = currentUser?.role === 'ADMIN';
 
@@ -28,7 +29,9 @@ export default function Layout({ children }) {
       const next = !prev;
       try {
         localStorage.setItem('sidebar_collapsed', String(next));
-      } catch {}
+      } catch {
+        // O menu continua funcional mesmo se o navegador bloquear o localStorage.
+      }
       return next;
     });
   };
@@ -109,6 +112,9 @@ export default function Layout({ children }) {
     if (pathname.startsWith('/movimentacoes')) {
       return { title: 'Histórico & Auditoria', category: 'Rastreabilidade Fiscal' };
     }
+    if (pathname.startsWith('/notas')) {
+      return { title: 'Controle de Notas', category: 'Entradas, saídas e manutenção' };
+    }
     if (pathname.startsWith('/equipe')) {
       return { title: 'Equipe & Acessos', category: 'Segurança & Permissões' };
     }
@@ -138,6 +144,18 @@ export default function Layout({ children }) {
           <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
           <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
           <line x1="12" y1="22.08" x2="12" y2="12" />
+        </svg>
+      )
+    },
+    {
+      label: 'Notas & Manutenção',
+      path: '/notas',
+      icon: (
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+          <polyline points="14 2 14 8 20 8" />
+          <line x1="8" y1="13" x2="16" y2="13" />
+          <line x1="8" y1="17" x2="16" y2="17" />
         </svg>
       )
     },

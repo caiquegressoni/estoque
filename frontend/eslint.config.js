@@ -18,4 +18,10 @@ export default defineConfig([
       parserOptions: { ecmaFeatures: { jsx: true } },
     },
   },
+  {
+    files: ['src/main.jsx', 'src/auth/useAuthSession.js'],
+    rules: {
+      'react-refresh/only-export-components': 'off',
+    },
+  },
 ])

@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useAuthSession } from '../auth/AuthSessionProvider';
+import { useAuthSession } from '../auth/useAuthSession';
 
 function Login() {
   const navigate = useNavigate();

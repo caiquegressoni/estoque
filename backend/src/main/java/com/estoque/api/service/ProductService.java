@@ -5,6 +5,8 @@ import com.estoque.api.dto.ProductResponseDTO;
 import com.estoque.api.model.Product;
 import com.estoque.api.model.UserModel;
 import com.estoque.api.repository.ProductRepository;
+import com.estoque.api.repository.IncomingInvoiceItemRepository;
+import com.estoque.api.repository.StockMovementRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
@@ -15,6 +17,15 @@ import java.util.List;
 public class ProductService {
     @Autowired
     private ProductRepository productRepository;
+
+    @Autowired
+    private InvoiceInventoryService invoiceInventoryService;
+
+    @Autowired
+    private IncomingInvoiceItemRepository incomingItemRepository;
+
+    @Autowired
+    private StockMovementRepository stockMovementRepository;
 
     private UserModel getAuthenticatedUser() {
         return (UserModel) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
@@ -28,9 +39,8 @@ public class ProductService {
         newProduct.setName(data.name());
         newProduct.setDescription(data.description());
         newProduct.setPrice(data.price());
-        newProduct.setQuantity(data.quantity());
+        newProduct.setQuantity(0);
         newProduct.setMinQuantity(data.minQuantity() != null ? data.minQuantity() : 5);
-        newProduct.setInvoices(data.invoices());
         newProduct.setObservations(data.observations());
         newProduct.setCategory(data.category());
         newProduct.setLocation(data.location());
@@ -39,15 +49,19 @@ public class ProductService {
         newProduct.setTenant(loggedUser.getTenant());
 
         productRepository.save(newProduct);
-        return new ProductResponseDTO(newProduct);
+        return toResponse(newProduct);
     }
 
     // Busca e lista os produtos, baseado no usuário que está fazendo a requisição
     public List<ProductResponseDTO> listProducts(){
         UserModel loggedUser = getAuthenticatedUser();
         List<Product> products = productRepository.findByTenant(loggedUser.getTenant());
-
-        return products.stream().map(ProductResponseDTO::new).toList();
+        var stockByProduct = invoiceInventoryService.getProductBalances().stream()
+                .collect(java.util.stream.Collectors.toMap(
+                        balance -> balance.productId(), balance -> balance.available()));
+        return products.stream()
+                .map(product -> new ProductResponseDTO(product, stockByProduct.getOrDefault(product.getId(), 0)))
+                .toList();
     }
 
     private Product getProductIfBelongToTenant(Long productId){
@@ -62,20 +76,29 @@ public class ProductService {
         product.setName(data.name());
         product.setDescription(data.description());
         product.setPrice(data.price());
-        product.setQuantity(data.quantity());
         if (data.minQuantity() != null) {
             product.setMinQuantity(data.minQuantity());
         }
-        product.setInvoices(data.invoices());
         product.setObservations(data.observations());
         product.setCategory(data.category());
         product.setLocation(data.location());
         productRepository.save(product);
-        return new ProductResponseDTO(product);
+        return toResponse(product);
     }
 
     public void deleteProduct(Long id){
         Product product = getProductIfBelongToTenant(id);
+        if (incomingItemRepository.existsByProductId(id) || stockMovementRepository.existsByProductId(id)) {
+            throw new IllegalStateException("Este produto possui histórico de estoque e não pode ser excluído.");
+        }
         productRepository.delete(product);
+    }
+
+    private ProductResponseDTO toResponse(Product product) {
+        int currentStock = invoiceInventoryService.getProductBalances().stream()
+                .filter(balance -> balance.productId().equals(product.getId()))
+                .mapToInt(balance -> balance.available())
+                .findFirst().orElse(0);
+        return new ProductResponseDTO(product, currentStock);
     }
 }
